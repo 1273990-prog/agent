@@ -30,7 +30,7 @@ def search_trade_trend_data(
     period: Optional[str] = None,
     item: Optional[str] = None,
     region: Optional[str] = None,
-    contest_type: Optional[str] = None,
+    content_type: Optional[str] = None,
     top_k: int = 10,
     embedding_provider: str = "bge"
 ) -> List[Dict[str, Any]]:
@@ -80,7 +80,7 @@ def search_trade_trend_data(
                 "period": norm_period,
                 "item": item,
                 "region": region,
-                "contest_type": contest_type,
+                "content_type": content_type,
                 "top_k": top_k
             }
         }
@@ -112,7 +112,7 @@ def main():
         period_input = input("  ▶ 대상 기간 (예: 2026-07): ").strip() or None
         item_input = input("  ▶ 품목 (예: 반도체, 자동차): ").strip() or None
         region_input = input("  ▶ 지역 (예: 중국, 미국): ").strip() or None
-        contest_type_input = input("  ▶ 유형 (narrative/table): ").strip() or None
+        content_type_input = input("  ▶ 유형 (narrative/table): ").strip() or None
 
         top_k_input = input("\n▶ 결과 수 (기본값 10): ").strip()
         top_k = int(top_k_input) if top_k_input.isdigit() else 10
@@ -128,8 +128,8 @@ def main():
             filters.append(f"품목={item_input}")
         if region_input:
             filters.append(f"지역={region_input}")
-        if contest_type_input:
-            filters.append(f"유형={contest_type_input}")
+        if content_type_input:
+            filters.append(f"유형={content_type_input}")
         filter_display = ", ".join(filters) if filters else "없음"
 
         print(f"\n[정보] 검색어: \"{query}\" | 조건 필터: {filter_display}")
@@ -140,7 +140,7 @@ def main():
             period=period_input,
             item=item_input,
             region=region_input,
-            contest_type=contest_type_input,
+            content_type=content_type_input,
             top_k=top_k,
             embedding_provider=provider
         )
