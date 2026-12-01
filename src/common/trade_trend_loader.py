@@ -175,9 +175,32 @@ def extract_metadata_from_pdf(pdf_path: str) -> Dict[str, Any]:
     p1_cleaned = clean_text(p1_text)
 
     # 1. 대상 기간 (Period) 및 제목 (Doc Title) 추출
-    if "연간 및 12월" in p1_cleaned or "연간 및 12월" in file_basename or "25년_연간_및_12월" in file_basename:
-        meta["period"] = "2025-12-01"
-        meta["doc_title"] = "2025년 연간 및 12월 수출입 동향"
+    is_annual = (
+        "연간 및 12월" in p1_cleaned
+        or "연간 및 12월" in file_basename
+        or bool(re.search(r'연간[_\s]*및[_\s]*12월', file_basename))
+    )
+    if is_annual:
+        yr_match = (
+            re.search(r'(\d{4})\s*년', p1_cleaned)
+            or re.search(r'(\d{4})\s*년', file_basename)
+            or re.search(r'(\d{2})\s*년', p1_cleaned)
+            or re.search(r'(\d{2})\s*년', file_basename)
+        )
+        if yr_match:
+            year = int(yr_match.group(1))
+            if year < 100:
+                year += 2000
+        else:
+            fn_m = re.search(r'^(\d{2})(\d{2})(\d{2})_', file_basename)
+            if fn_m:
+                rep_year = 2000 + int(fn_m.group(1))
+                rep_month = int(fn_m.group(2))
+                year = rep_year - 1 if rep_month == 1 else rep_year
+            else:
+                year = date.today().year
+        meta["period"] = f"{year:04d}-12-01"
+        meta["doc_title"] = f"{year}년 연간 및 12월 수출입 동향"
     else:
         period_match = re.search(r'(\d{4})\s*년\s*(\d{1,2})\s*월', p1_cleaned)
         if not period_match:
@@ -552,7 +575,7 @@ def chunk_trade_trend_pdf(pdf_path: str) -> List[Dict[str, Any]]:
             "id": chunk_id,
             "text": c["text"],
             "section": c["section"],
-            "contest_type": c["content_type"],
+            "content_type": c["content_type"],
             "page": int(c["page"]),
             "extra_meta": extra_meta
         })
@@ -722,7 +745,7 @@ def save_trade_trend_json_to_db(
             "group_no": info_rule_no,
             "trade_trend_text": c_text,
             "trade_trend_section": c_section,
-            "contest_type": c_type,
+            "content_type": c_type,
             "page": c_page,
             "extra_meta": json.dumps(extra_meta, ensure_ascii=False)
         })
@@ -840,7 +863,7 @@ def save_trade_trend_pdf_to_db(
 
     for c in chunks:
         d_rule_no = AgentUtils.get_rule_no()
-        c_type = c.get("contest_type", "narrative")
+        c_type = c.get("content_type", "narrative")
         type_counter[c_type] = type_counter.get(c_type, 0) + 1
 
         detail_params.append({
@@ -848,7 +871,7 @@ def save_trade_trend_pdf_to_db(
             "group_no": info_rule_no,
             "trade_trend_text": c.get("text", ""),
             "trade_trend_section": c.get("section", "")[:100],
-            "contest_type": c_type,
+            "content_type": c_type,
             "page": int(c.get("page", 1)),
             "extra_meta": json.dumps(c.get("extra_meta", {}), ensure_ascii=False)
         })
@@ -929,7 +952,7 @@ def _print_summary(target_title: str, info_rule_no: str, total_chunks: int, type
         c = chunks[idx]
         m = c.get("metadata") or c.get("extra_meta") or {}
         p = m.get("page", c.get("page", 1))
-        t = m.get("content_type", c.get("contest_type", "narrative"))
+        t = m.get("content_type", c.get("content_type", "narrative"))
         s = (m.get("section") or c.get("section") or "")[:40]
         c_text = c.get("text", "")
         char_len = len(c_text)

@@ -169,14 +169,14 @@ SAFE_QUERY_REGISTRY: Dict[str, str] = {
 
         "INSERT_TRADE_TREND_DETAIL": """
                             INSERT INTO trade_trend_detail
-                                (rule_no, group_no, trade_trend_text, trade_trend_section, contest_type, page, extra_meta, create_date)
+                                (rule_no, group_no, trade_trend_text, trade_trend_section, content_type, page, extra_meta, create_date)
                             VALUES
-                                (%(rule_no)s, %(group_no)s, %(trade_trend_text)s, %(trade_trend_section)s, %(contest_type)s, %(page)s::INTEGER, %(extra_meta)s::JSONB, NOW())
+                                (%(rule_no)s, %(group_no)s, %(trade_trend_text)s, %(trade_trend_section)s, %(content_type)s, %(page)s::INTEGER, %(extra_meta)s::JSONB, NOW())
                             """,
 
         "SELECT_TRADE_TREND_DETAIL_FOR_VECTORIZE": """
                             SELECT d.rule_no, d.group_no, d.trade_trend_text, d.trade_trend_section,
-                                   d.contest_type, d.page, d.extra_meta,
+                                   d.content_type, d.page, d.extra_meta,
                                    i.doc_title, i.publisher, i.period
                             FROM trade_trend_detail d
                             JOIN trade_trend_info i ON d.group_no = i.rule_no
@@ -190,9 +190,20 @@ SAFE_QUERY_REGISTRY: Dict[str, str] = {
                             WHERE rule_no = %(rule_no)s
                             """,
 
+        "SELECT_TRADE_TREND_VECTORIZATION_STATUS": """
+                            SELECT i.period, i.doc_title,
+                                   count(d.rule_no) AS total_chunks,
+                                   count(CASE WHEN d.embedding IS NOT NULL THEN 1 END) AS vectorized_cnt,
+                                   count(CASE WHEN d.embedding IS NULL THEN 1 END) AS unvectorized_cnt
+                            FROM trade_trend_info i
+                            LEFT JOIN trade_trend_detail d ON i.rule_no = d.group_no
+                            GROUP BY i.rule_no, i.period, i.doc_title
+                            ORDER BY i.period ASC
+                            """,
+
         "SEARCH_TRADE_TREND_DETAIL_EMBEDDING": """
                             SELECT d.rule_no, d.group_no, d.trade_trend_text, d.trade_trend_section,
-                                   d.contest_type, d.page, d.extra_meta,
+                                   d.content_type, d.page, d.extra_meta,
                                    i.doc_title, i.publisher, i.period,
                                    1 - (d.embedding <=> %(query_embedding)s::vector) AS similarity
                             FROM trade_trend_detail d
@@ -201,7 +212,7 @@ SAFE_QUERY_REGISTRY: Dict[str, str] = {
                               AND (%(period)s IS NULL OR i.period = %(period)s::DATE)
                               AND (%(item)s IS NULL OR d.extra_meta->>'item' = %(item)s)
                               AND (%(region)s IS NULL OR d.extra_meta->>'region' = %(region)s)
-                              AND (%(contest_type)s IS NULL OR d.contest_type = %(contest_type)s)
+                              AND (%(content_type)s IS NULL OR d.content_type = %(content_type)s)
                             ORDER BY d.embedding <=> %(query_embedding)s::vector
                             LIMIT %(top_k)s
                             """

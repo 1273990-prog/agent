@@ -240,20 +240,20 @@ def search_trade_trend_data(
     period: Optional[str] = None,
     item: Optional[str] = None,
     region: Optional[str] = None,
-    contest_type: Optional[str] = None,
+    content_type: Optional[str] = None,
     top_k: int = 5,
     embedding_provider: str = "bge"
 ) -> List[Dict[str, Any]]:
     """
     자연어 질문을 임베딩하여 trade_trend_detail에서 코사인 유사도가 가장 높은 청크를 검색합니다.
-    기간(period), 품목(item), 지역(region), 유형(contest_type) 필터링을 지원합니다.
+    기간(period), 품목(item), 지역(region), 유형(content_type) 필터링을 지원합니다.
 
     Args:
         query: 자연어 검색 질의 (예: "2026년 7월 반도체 수출 실적과 메모리 고정가격")
         period: 특정 대상 기간 (예: "2026-07-01", None이면 전체 기간 검색)
         item: 특정 품목 필터 (예: "반도체", "자동차", None이면 전체 품목)
         region: 특정 지역 필터 (예: "중국", "미국", None이면 전체 지역)
-        contest_type: 청크 유형 필터 ("narrative", "table", None이면 전체)
+        content_type: 청크 유형 필터 ("narrative", "table", None이면 전체)
         top_k: 반환할 최대 결과 수 (기본값 5)
         embedding_provider: 임베딩 제공자 ("bge" 또는 "gemini")
 
@@ -307,7 +307,7 @@ def search_trade_trend_data(
                 "period": norm_period,
                 "item": item,
                 "region": region,
-                "contest_type": contest_type,
+                "content_type": content_type,
                 "top_k": top_k
             }
         }
@@ -335,41 +335,24 @@ def get_vectorization_status():
         print("[오류] agent_key.json 설정 정보를 로드할 수 없습니다.")
         return
 
-    import psycopg2
-    from psycopg2.extras import RealDictCursor
+    db_net_select = {
+        "host": config.get("db_host", ""),
+        "port": int(config.get("port", 5432)),
+        "database": config.get("database", ""),
+        "username": config.get("username", ""),
+        "password": config.get("password", ""),
+        "action": AgentConstants.SELECT
+    }
 
     try:
-        conn = psycopg2.connect(
-            host=config.get("db_host"),
-            port=int(config.get("port", 5432)),
-            database=config.get("database"),
-            user=config.get("username"),
-            password=config.get("password")
-        )
-        cur = conn.cursor(cursor_factory=RealDictCursor)
-
-        cur.execute("""
-            SELECT i.period, i.doc_title,
-                   count(d.rule_no) as total_chunks,
-                   count(CASE WHEN d.embedding IS NOT NULL THEN 1 END) as vectorized_cnt,
-                   count(CASE WHEN d.embedding IS NULL THEN 1 END) as unvectorized_cnt
-            FROM trade_trend_info i
-            LEFT JOIN trade_trend_detail d ON i.rule_no = d.group_no
-            GROUP BY i.rule_no, i.period, i.doc_title
-            ORDER BY i.period ASC;
-        """)
-        rows = cur.fetchall()
-
-        cur.execute("""
-            SELECT count(*) as total,
-                   count(CASE WHEN embedding IS NOT NULL THEN 1 END) as done,
-                   count(CASE WHEN embedding IS NULL THEN 1 END) as pending
-            FROM trade_trend_detail;
-        """)
-        tot = cur.fetchone()
-
-        cur.close()
-        conn.close()
+        db_conn = DbConn(json.dumps(db_net_select))
+        db_conn.create_request(json.dumps({
+            "query_key": "SELECT_TRADE_TREND_VECTORIZATION_STATUS",
+            "params": {}
+        }))
+        rows = json.loads(db_conn.create_response())
+        if not rows or (len(rows) == 1 and not rows[0]):
+            rows = []
 
         print("\n" + "=" * 95)
         print("        [ 수출입동향 벡터화 진행 현황 ]")
@@ -378,18 +361,18 @@ def get_vectorization_status():
         print("-" * 95)
 
         for r in rows:
-            p = str(r["period"])[:10]
-            t = str(r["doc_title"])[:32]
-            tc = r["total_chunks"]
-            vc = r["vectorized_cnt"]
-            uv = r["unvectorized_cnt"]
+            p = str(r.get("period", ""))[:10]
+            t = str(r.get("doc_title", ""))[:32]
+            tc = int(r.get("total_chunks", 0))
+            vc = int(r.get("vectorized_cnt", 0))
+            uv = int(r.get("unvectorized_cnt", 0))
             pct = (vc / tc * 100) if tc > 0 else 0.0
             print(f"{p:^12} | {t:<32} | {tc:^8d} | {vc:^8d} | {uv:^8d} | {pct:5.1f}%")
 
         print("-" * 95)
-        total_cnt = tot["total"]
-        done_cnt = tot["done"]
-        pending_cnt = tot["pending"]
+        total_cnt = sum(int(r.get("total_chunks", 0)) for r in rows)
+        done_cnt = sum(int(r.get("vectorized_cnt", 0)) for r in rows)
+        pending_cnt = sum(int(r.get("unvectorized_cnt", 0)) for r in rows)
         overall_pct = (done_cnt / total_cnt * 100) if total_cnt > 0 else 0.0
         print(f"  ▶ 전체 청크: {total_cnt}건 | 완료: {done_cnt}건 | 미완료: {pending_cnt}건 (총 진행률: {overall_pct:.1f}%)")
         print("=" * 95 + "\n")
